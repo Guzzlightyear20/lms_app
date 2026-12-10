@@ -14,10 +14,12 @@ import {
 import { getFirebaseFirestore } from '@/lib/firebase/client';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { addCompletedLesson } from '@/lib/progress/addCompletedLesson';
-import type { Lesson } from '@/lib/models/types';
+import LessonQuiz from '@/components/LessonQuiz';
+import type { Lesson, Quiz } from '@/lib/models/types';
 
 interface LessonWithModule extends Lesson {
   moduleId: string;
+  quiz: Quiz | null;
 }
 
 export default function CursoPage({
@@ -33,6 +35,8 @@ export default function CursoPage({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isEnrolled, setIsEnrolled] = useState(false);
+  const [quizScores, setQuizScores] = useState<Record<string, number>>({});
+  const [minQuizScore, setMinQuizScore] = useState(60);
 
   const canView =
     claims?.role === 'student' || claims?.role === 'owner' || claims?.role === 'instructor';
@@ -64,8 +68,10 @@ export default function CursoPage({
               orderBy('order'),
             ),
           );
-          lessonsSnap.forEach((lessonDoc) => {
+          for (const lessonDoc of lessonsSnap.docs) {
             const data = lessonDoc.data();
+            const quizDoc = (await getDocs(collection(lessonDoc.ref, 'quizzes'))).docs[0];
+            const quiz = quizDoc ? ({ ...quizDoc.data(), id: quizDoc.id } as Quiz) : null;
             allLessons.push({
               id: lessonDoc.id,
               moduleId: moduleDoc.id,
@@ -74,19 +80,26 @@ export default function CursoPage({
               videoUrl: data.videoUrl ?? null,
               textContent: data.textContent ?? null,
               attachmentUrls: data.attachmentUrls ?? [],
+              quiz: quiz?.questions.length ? quiz : null,
             });
-          });
+          }
         }
         setLessons(allLessons);
         if (allLessons.length > 0) {
           setSelectedLessonId(allLessons[0].id);
         }
 
+        const courseSnap = await getDoc(
+          doc(db, `tenants/${params.tenant}/courses/${params.courseId}`),
+        );
+        setMinQuizScore(courseSnap.data()?.minQuizScore ?? 60);
+
         const progressSnap = await getDoc(
           doc(db, `tenants/${params.tenant}/students/${user!.uid}/progress/${params.courseId}`),
         );
         if (progressSnap.exists()) {
           setLessonsCompleted(progressSnap.data().lessonsCompleted ?? []);
+          setQuizScores(progressSnap.data().quizScores ?? {});
           setIsEnrolled(true);
         }
       } catch (err) {
@@ -115,6 +128,15 @@ export default function CursoPage({
         err instanceof Error ? err.message : 'No se pudo marcar la lección como completada',
       );
     }
+  }
+
+  async function saveQuizScore(quizId: string, score: number) {
+    const db = getFirebaseFirestore();
+    await updateDoc(
+      doc(db, `tenants/${params.tenant}/students/${user!.uid}/progress/${params.courseId}`),
+      { [`quizScores.${quizId}`]: score },
+    );
+    setQuizScores((scores) => ({ ...scores, [quizId]: score }));
   }
 
   if (authLoading) {
@@ -206,6 +228,16 @@ export default function CursoPage({
                 <video src={selectedLesson.videoUrl} controls style={{ width: '100%' }} />
               )}
               {selectedLesson.textContent && <p>{selectedLesson.textContent}</p>}
+              {selectedLesson.quiz && (
+                <LessonQuiz
+                  key={selectedLesson.quiz.id}
+                  quiz={selectedLesson.quiz}
+                  savedScore={quizScores[selectedLesson.quiz.id]}
+                  minScore={minQuizScore}
+                  canSubmit={isEnrolled}
+                  onSubmit={(score) => saveQuizScore(selectedLesson.quiz!.id, score)}
+                />
+              )}
               {isEnrolled ? (
                 <>
                   <button className="btn btn-primary" onClick={() => markComplete(selectedLesson.id)}>

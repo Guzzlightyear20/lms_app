@@ -6,7 +6,7 @@ import {
   assertFails,
 } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'fs';
-import { setDoc, doc, getDoc } from 'firebase/firestore';
+import { setDoc, updateDoc, doc, getDoc } from 'firebase/firestore';
 
 let testEnv: RulesTestEnvironment;
 
@@ -175,5 +175,21 @@ describe('tenant isolation', () => {
       { merge: true },
     );
     await assertFails(forgedWrite);
+  });
+
+  it('allows a student to save a quiz score on their own progress', async () => {
+    const tenantAStudent = testEnv.authenticatedContext('student-q', {
+      tenantId: 'tenant-a',
+      role: 'student',
+    });
+    const path = 'tenants/tenant-a/students/student-q/progress/course-1';
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), path), {
+        courseId: 'course-1', lessonsCompleted: [], quizScores: {}, certificateUrl: null,
+      });
+    });
+
+    await assertSucceeds(updateDoc(doc(tenantAStudent.firestore(), path), { 'quizScores.quiz-1': 80 }));
   });
 });
