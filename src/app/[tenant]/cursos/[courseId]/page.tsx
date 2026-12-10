@@ -15,6 +15,7 @@ import { getFirebaseFirestore } from '@/lib/firebase/client';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { addCompletedLesson } from '@/lib/progress/addCompletedLesson';
 import LessonQuiz from '@/components/LessonQuiz';
+import { videoEmbedUrl } from '@/lib/courses/videoEmbedUrl';
 import type { Lesson, Quiz } from '@/lib/models/types';
 
 interface LessonWithModule extends Lesson {
@@ -225,7 +226,18 @@ export default function CursoPage({
             <>
               <h1>{selectedLesson.title}</h1>
               {selectedLesson.videoUrl && (
-                <video src={selectedLesson.videoUrl} controls style={{ width: '100%' }} />
+                videoEmbedUrl(selectedLesson.videoUrl) ? (
+                  <iframe
+                    key={selectedLesson.id}
+                    src={videoEmbedUrl(selectedLesson.videoUrl)!}
+                    title={selectedLesson.title}
+                    allow="fullscreen; encrypted-media; picture-in-picture"
+                    allowFullScreen
+                    style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+                  />
+                ) : (
+                  <video src={selectedLesson.videoUrl} controls style={{ width: '100%' }} />
+                )
               )}
               {selectedLesson.textContent && <p>{selectedLesson.textContent}</p>}
               {selectedLesson.quiz && (
